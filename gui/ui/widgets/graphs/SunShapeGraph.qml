@@ -145,7 +145,8 @@ Rectangle {
                 anchors.fill: parent
                 marginTop: 10
                 marginLeft: 18
-                marginRight: 0
+                // Balance the y-axis gutter so zero sits at the chart center.
+                marginRight: Math.max(marginLeft, plotArea.x)
                 marginBottom: 12
 
                 theme: GraphsTheme {
@@ -212,7 +213,6 @@ Rectangle {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 0
                 anchors.horizontalCenter: graphView.horizontalCenter
-                anchors.horizontalCenterOffset: yAxisLabel.height + yAxisLabel.anchors.leftMargin
             }
         }
     }
