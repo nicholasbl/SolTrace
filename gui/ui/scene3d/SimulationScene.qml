@@ -70,6 +70,22 @@ Item {
         Qt.vector3d(0, 0, 1)
     ]
 
+    readonly property var projectedAxes: {
+        const camera = controller.active_camera
+        if (!camera) return []
+
+        const right = camera.right
+        const up = camera.up
+        const forward = camera.forward
+        return axisDirs.map(function(axis) {
+            const direction = root.scene_position_from_database_position(axis)
+            // The screen's Y direction points down, and larger Z draws in front.
+            return Qt.vector3d(direction.dotProduct(right),
+                               -direction.dotProduct(up),
+                               -direction.dotProduct(forward))
+        })
+    }
+
     function align_to_axis(axis, invert) {
         controller.align_to_axis(axis, invert)
     }
