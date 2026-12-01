@@ -68,10 +68,8 @@ Item {
 
         Behavior on width {
             NumberAnimation {
-                duration: 350
-                easing.type: Easing.OutElastic
-                easing.amplitude: 0.4
-                easing.period: 0.3
+                duration: 180
+                easing.type: Easing.OutCubic
             }
         }
 

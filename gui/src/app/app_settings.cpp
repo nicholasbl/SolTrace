@@ -41,16 +41,7 @@ void AppSettings::load_session(AppData& app) {
     app.set_show_get_started_on_start(
         s.value("show_get_started_on_start", true).toBool());
 
-    auto workflow_phase =
-        s.value("workflow_phase",
-                static_cast<int>(ViewModule::WorkflowPhase::Load))
-            .toInt();
-    if (workflow_phase <= static_cast<int>(ViewModule::WorkflowPhase::Start) ||
-        workflow_phase > static_cast<int>(ViewModule::WorkflowPhase::Analyze)) {
-        workflow_phase = static_cast<int>(ViewModule::WorkflowPhase::Load);
-    }
-    view->set_workflow_phase(
-        static_cast<ViewModule::WorkflowPhase>(workflow_phase));
+    view->set_workflow_phase(ViewModule::WorkflowPhase::Load);
 
     view->set_configure_section(s.value("configure_section", 0).toUInt());
     view->set_simulate_section(s.value("simulate_section", 0).toUInt());
@@ -147,11 +138,7 @@ void AppSettings::save_session(AppData const& app) {
 
     s.setValue("show_get_started_on_start", app.show_get_started_on_start());
 
-    auto workflow_phase = view->workflow_phase();
-    if (workflow_phase == ViewModule::WorkflowPhase::Start) {
-        workflow_phase = ViewModule::WorkflowPhase::Load;
-    }
-    s.setValue("workflow_phase", workflow_phase);
+    s.remove("workflow_phase");
 
     s.setValue("configure_section", view->configure_section());
     s.setValue("simulate_section", view->simulate_section());

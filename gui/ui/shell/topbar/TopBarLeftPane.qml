@@ -10,8 +10,6 @@ RowLayout {
     id: root
 
     required property int available_width
-    required property bool show_logos
-    property bool show_branding: true
     property bool show_context: true
     property bool show_left_panel_toggle: true
 
@@ -59,7 +57,6 @@ RowLayout {
 
     Item {
         id: soltrace_logo
-        visible: root.show_branding && root.show_logos
 
         Layout.alignment: Qt.AlignVCenter
 
@@ -290,12 +287,9 @@ RowLayout {
             Layout.bottomMargin: 10
             Layout.preferredWidth: 1
             color: Material.dividerColor
-
-            visible: !root.analyzing
         }
 
         STIconButton {
-            visible: !root.analyzing
             enabled: !App.file_source.is_loading
             Layout.minimumWidth: implicitWidth
             Layout.preferredWidth: implicitWidth
@@ -310,8 +304,7 @@ RowLayout {
         }
 
         STIconButton {
-            visible: !root.analyzing && !!App.file_source.current_database
-            enabled: !App.file_source.is_loading
+            enabled: !!App.file_source.current_database && !App.file_source.is_loading
             Layout.minimumWidth: implicitWidth
             Layout.preferredWidth: implicitWidth
             icon: "\uf0c7"

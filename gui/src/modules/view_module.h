@@ -100,7 +100,7 @@ public:
     QOBJECT_READONLY_PROPERTY(SplitPanelData, right_panel)
 
     // Left Panel Section State
-    Q_WRITABLE_PROPERTY(WorkflowPhase, workflow_phase, Configure)
+    Q_WRITABLE_PROPERTY(WorkflowPhase, workflow_phase, Load)
     Q_WRITABLE_PROPERTY(int, configure_section, 0)
     Q_WRITABLE_PROPERTY(int, simulate_section, 0)
     Q_WRITABLE_PROPERTY(int, analyze_section, 0)

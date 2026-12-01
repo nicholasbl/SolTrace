@@ -24,8 +24,6 @@ Item {
         width: implicitWidth
 
         available_width: root.available_width
-        show_logos: false
-        show_branding: false
         show_context: false
         show_left_panel_toggle: true
     }
