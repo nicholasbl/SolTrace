@@ -1,4 +1,5 @@
 #include "data/database.h"
+#include "editing/opticaleditor.h"
 
 #include "composite_element.hpp"
 #include "native_runner.hpp"
@@ -9,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <QFile>
 #include <QTemporaryDir>
 
 #include <glm/geometric.hpp>
@@ -526,6 +528,91 @@ void expect_sun_box_near(SolTrace::Result::SimulationResult& actual,
 }
 
 } // namespace
+
+TEST(OpticalTableCsv, ImportsAndExportsTheSelectedTable)
+{
+    using namespace SolTrace::GUI::Data;
+    Database database(QStringLiteral("Optics"));
+    auto const material = database.add_material_group(QStringLiteral("Mirror"));
+    OpticalPropertiesObject front(false);
+    OpticalPropertiesObject back(true);
+    front.set(&database, material);
+    back.set(&database, material);
+    back.set_transmissivity_uses_table(true);
+
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto const path = directory.filePath(QStringLiteral("input.csv"));
+    auto const url = QUrl::fromLocalFile(path);
+    QFile input(path);
+    ASSERT_TRUE(input.open(QIODevice::WriteOnly));
+    auto const csv = QByteArray("\xEF\xBB\xBF") +
+        "\"angle_mrad\",\"value\"\r\n\r\n0,0.25\r\n3100,0.9876543210123456\r\n";
+    ASSERT_EQ(input.write(csv), csv.size());
+    input.close();
+
+    auto* const reflectance = front.reflectivity_table();
+    auto* const transmittance = back.transmissivity_table();
+    ASSERT_TRUE(reflectance->import_csv(url).isEmpty());
+    auto const expected = std::vector<SD::AngularTablePoint> {
+        { 0, 0.25 }, { 3100, 0.9876543210123456 }
+    };
+    EXPECT_EQ(reflectance->points(), expected);
+    EXPECT_FALSE(front.reflectivity_uses_table());
+    EXPECT_TRUE(back.transmissivity_uses_table());
+
+    auto const output_path = directory.filePath(QStringLiteral("output.csv"));
+    auto const output_url = QUrl::fromLocalFile(output_path);
+    ASSERT_TRUE(reflectance->export_csv(output_url).isEmpty());
+    QFile output(output_path);
+    ASSERT_TRUE(output.open(QIODevice::ReadOnly));
+    EXPECT_EQ(output.readLine().trimmed(), QByteArray("angle_mrad,value"));
+    output.close();
+    ASSERT_TRUE(transmittance->import_csv(output_url).isEmpty());
+    EXPECT_TRUE(back.transmissivity_uses_table());
+    auto const& optics = database.material_parameters.get(material)->optics;
+    EXPECT_EQ(optics.get_reflectivity_table(SD::OpticalSide::Front), expected);
+    EXPECT_EQ(optics.get_transmissivity_table(SD::OpticalSide::Back), expected);
+    EXPECT_TRUE(optics.get_reflectivity_table(SD::OpticalSide::Back).empty());
+    EXPECT_TRUE(optics.get_transmissivity_table(SD::OpticalSide::Front).empty());
+}
+
+TEST(OpticalTableCsv, InvalidRowsLeaveTheTableIntact)
+{
+    SolTrace::GUI::Data::AngularOpticalTableModel table;
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto const path = directory.filePath(QStringLiteral("input.csv"));
+    auto const url = QUrl::fromLocalFile(path);
+
+    auto import = [&](QByteArray const& csv) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(csv) != csv.size()) {
+            ADD_FAILURE() << "Could not write the CSV fixture";
+            return QString();
+        }
+        file.close();
+        return table.import_csv(url);
+    };
+
+    ASSERT_TRUE(import("0,0.5\n900,0.7\n").isEmpty());
+    auto const original = table.points();
+    ASSERT_EQ(original.size(), 2u);
+    int updates = 0;
+    QObject::connect(&table, &SolTrace::GUI::Data::AngularOpticalTableModel::changed,
+                     [&] { ++updates; });
+    for (auto const* data : {"angle_mrad,value\n0,0.2\n0,0.9\n",
+                             "angle_mrad,value\n0,0.2\n3142,0.9\n",
+                             "angle_mrad,value\n0,0.2\n500,1.2\n",
+                             "angle_mrad,value\n0,0.2\n500,nan\n",
+                             "angle_mrad,value\n0,0.2\n500,,0.9\n"}) {
+        EXPECT_TRUE(import(data).contains(QStringLiteral("Line 3")));
+        EXPECT_EQ(table.points(), original);
+    }
+    EXPECT_FALSE(import("angle_mrad,value\n").isEmpty());
+    EXPECT_EQ(table.points(), original);
+    EXPECT_EQ(updates, 0);
+}
 
 TEST(DatabaseRoundTrip, MaterialFreeProbeAndFallbackSurfaces)
 {

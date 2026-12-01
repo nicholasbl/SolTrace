@@ -13,6 +13,7 @@ set(GUI_UNIT_TEST_SRC
     ../../../gui/src/data_io/database_import.cpp
     ../../../gui/src/data_io/database_export.cpp
     ../../../gui/src/data_io/database_notification.cpp
+    ../../../gui/src/editing/opticaleditor.cpp
     ../../../gui/src/modules/database_module.cpp
     ../../../gui/src/scripting/script_db_interface.cpp
     ../../../gui/src/scripting/script_executor.cpp
