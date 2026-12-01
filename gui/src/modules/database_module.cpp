@@ -32,7 +32,7 @@ QString import_name_filter() {
 }
 
 constexpr qsizetype MAX_RECENT_FILE_COUNT = 5;
-constexpr auto LAST_SAVE_FOLDER = "save_file_history/last_selected_folder";
+constexpr auto      LAST_SAVE_FOLDER = "save_file_history/last_selected_folder";
 
 bool has_supported_file_suffix(QFileInfo const& file) {
     auto const suffix = file.suffix();
@@ -93,13 +93,13 @@ load_file(Support::TaskControl&          control,
 
     // Take control of that free pointer...
     std::unique_ptr<SolTrace::GUI::Data::Database> destination(new_db);
-    QString                                        stage = "starting";
+
+    QString stage = "starting";
 
     try {
         qDebug() << Q_FUNC_INFO << fname;
 
         stage = "reading file";
-        control.setProgressValueAndText(0, "Reading file...");
 
         auto file = QFileInfo(fname);
 
@@ -139,12 +139,10 @@ load_file(Support::TaskControl&          control,
         ASYNC_TASK_SYNC_POINT(control);
 
         stage = "importing content";
-        control.setProgressValueAndText(50, "Importing content...");
 
-        destination->import(*new_data, legacy_import);
+        destination->import(*new_data, legacy_import, &control);
 
         stage = "finalizing";
-        control.setProgressValueAndText(100, "Done");
 
         // We cannot store non-copy types into Qt types, sigh.
 
@@ -183,8 +181,10 @@ QUrl DatabaseModule::examples_folder() const {
 
 void DatabaseModule::file_ready(QUrl, LoadedFile result) {
     if (!result.ptr) {
-        // Cancelled.
+        set_load_status(tr("Load canceled"));
     } else {
+        set_load_progress(95);
+        set_load_status(tr("Opening scene…"));
 
         // Set owner for ptr...
 
@@ -204,6 +204,8 @@ void DatabaseModule::file_ready(QUrl, LoadedFile result) {
             }
         }
 
+        set_load_progress(100);
+        set_load_status(tr("Scene loaded"));
         notify(Support::ANotification::info(
             QString("Loaded scene: %1").arg(database->name())));
     }
@@ -212,6 +214,7 @@ void DatabaseModule::file_ready(QUrl, LoadedFile result) {
 }
 
 void DatabaseModule::file_failed(QUrl, LoadFileFailed reason) {
+    set_load_status(tr("Load failed"));
     emit this->notify(reason.notification);
     set_is_loading(false);
 }
@@ -242,6 +245,8 @@ void DatabaseModule::load_url(QUrl url, QString name_override) {
 
     qDebug() << Q_FUNC_INFO << new_source;
 
+    set_load_progress(0);
+    set_load_status(tr("Reading scene…"));
     set_is_loading(true);
 
     auto fname = url.fileName();
@@ -285,6 +290,14 @@ void DatabaseModule::load_url(QUrl url, QString name_override) {
         new_source.toLocalFile(),
         std::move(ptr));
 
+    connect(task,
+            &Support::AsyncTaskBase::progress,
+            this,
+            &DatabaseModule::set_load_progress);
+    connect(task,
+            &Support::AsyncTaskBase::progress_status,
+            this,
+            &DatabaseModule::set_load_status);
     connect(this,
             &DatabaseModule::cancel_current_load,
             task,
@@ -305,15 +318,13 @@ void DatabaseModule::create_startup_scene() {
 
     auto* const database = record->database.data();
     m_startup_scene      = database;
-    connect(database,
-            &Data::Database::modified_changed,
-            this,
-            [this, database] {
-                // Keep edited scenes even after a save clears the dirty flag.
-                if (m_startup_scene == database && database->modified()) {
-                    m_startup_scene.clear();
-                }
-            });
+    connect(
+        database, &Data::Database::modified_changed, this, [this, database] {
+            // Keep edited scenes even after a save clears the dirty flag.
+            if (m_startup_scene == database && database->modified()) {
+                m_startup_scene.clear();
+            }
+        });
 }
 
 bool DatabaseModule::open_file_dialog() {
@@ -518,11 +529,12 @@ QString DatabaseModule::suggested_save_filename() const {
     static QRegularExpression const trailing_dots_or_spaces(
         QStringLiteral(R"([.\s]+$)"));
     static QRegularExpression const windows_device_name(
-        QStringLiteral(R"(^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9\x{B9}\x{B2}\x{B3}]) *(?:\.|$))"),
+        QStringLiteral(
+            R"(^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9\x{B9}\x{B2}\x{B3}]) *(?:\.|$))"),
         QRegularExpression::CaseInsensitiveOption);
 
     auto name = m_current_database ? m_current_database->name() : QString();
-    name = name.trimmed();
+    name      = name.trimmed();
     name.remove(trailing_dots_or_spaces);
     name.remove(scene_suffix);
     name.remove(trailing_dots_or_spaces);
@@ -554,9 +566,9 @@ void DatabaseModule::save_current_dialog() {
     }
 
 #ifndef Q_OS_WASM
-    auto const folder = QSettings().value(LAST_SAVE_FOLDER).toUrl();
-    auto const suggestion = suggested_save_url(folder);
-    auto* const dialog = new QFileDialog;
+    auto const  folder     = QSettings().value(LAST_SAVE_FOLDER).toUrl();
+    auto const  suggestion = suggested_save_url(folder);
+    auto* const dialog     = new QFileDialog;
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("Save Scene"));
     dialog->setAcceptMode(QFileDialog::AcceptSave);

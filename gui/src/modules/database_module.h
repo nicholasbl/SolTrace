@@ -76,6 +76,8 @@ class DatabaseModule : public Support::StructModelAdapter<DatabaseRecord> {
     QUrl default_example() const;
 
     Q_WRITABLE_PROPERTY(bool, is_loading, false)
+    Q_READONLY_PROPERTY(int, load_progress)
+    Q_READONLY_PROPERTY(QString, load_status)
 
     void file_ready(QUrl, LoadedFile);
     void file_failed(QUrl, LoadFileFailed);

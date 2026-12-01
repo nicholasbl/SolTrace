@@ -9,6 +9,24 @@ ColumnLayout {
 
     spacing: 8
 
+    readonly property bool loadingScene: AppData.file_source.is_loading
+    property bool showLoadStatus: loadingScene
+
+    onLoadingSceneChanged: {
+        if (loadingScene) {
+            hideLoadStatus.stop()
+            showLoadStatus = true
+        } else if (showLoadStatus) {
+            hideLoadStatus.restart()
+        }
+    }
+
+    Timer {
+        id: hideLoadStatus
+        interval: 3000
+        onTriggered: root.showLoadStatus = false
+    }
+
     FileController {
         id: file_controller
     }
@@ -59,6 +77,28 @@ ColumnLayout {
 
                 onAccepted: AppData.file_source.append_new(text_input.text)
             }
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: root.showLoadStatus
+        spacing: 4
+
+        Label {
+            Layout.fillWidth: true
+            text: AppData.file_source.load_status
+            elide: Text.ElideRight
+        }
+
+        ProgressBar {
+            Layout.fillWidth: true
+            visible: root.loadingScene || AppData.file_source.load_progress === 100
+            indeterminate: root.loadingScene && AppData.file_source.load_progress === 0
+            from: 0
+            to: 100
+            value: AppData.file_source.load_progress
+            Accessible.name: AppData.file_source.load_status
         }
     }
 

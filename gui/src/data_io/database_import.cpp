@@ -5,6 +5,7 @@
 #include "support/math_utility.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 
 #define GLM_ENABLE_EXPERIMENTAL 1
@@ -311,7 +312,9 @@ struct StageComponent {
     TransformComponent this_in_stage;
 };
 
-void Database::import(SD::SimulationData& data, bool legacy_import) {
+void Database::import(SD::SimulationData&   data,
+                      bool                  legacy_import,
+                      Support::TaskControl* control) {
 
     // Assuming we are not re-using registries, which we are not for the moment
     auto imported_tag = create_tag("imported", true);
@@ -342,6 +345,15 @@ void Database::import(SD::SimulationData& data, bool legacy_import) {
     std::unordered_map<GeometryComponent, entt::entity> geometry_groups;
 
     size_t group_counter = 0;
+
+    size_t     imported_elements = 0;
+    auto const total_elements    = data.get_number_of_elements();
+    auto const report_every      = total_elements < 10 ? 1 : total_elements / 10;
+
+    if (control) {
+        control->setProgressValueAndText(
+            50, QObject::tr("Building scene…"));
+    }
 
     for (auto iter = data.get_iterator(); !data.is_at_end(iter); ++iter) {
         auto const& element = *(iter->second);
@@ -435,6 +447,26 @@ void Database::import(SD::SimulationData& data, bool legacy_import) {
                       material_groups,
                       geometry_groups,
                       group_counter);
+
+        // The simulation's element count excludes composite containers.
+        if (control && total_elements && !element.is_composite()) {
+            ++imported_elements;
+            if (imported_elements % report_every == 0 ||
+                imported_elements == total_elements) {
+                auto const fraction =
+                    double(imported_elements) / total_elements;
+                control->setProgressValueAndText(
+                    int(std::lerp(50, 75, fraction)),
+                    QObject::tr("Building scene · %1 of %2 elements")
+                        .arg(imported_elements)
+                        .arg(total_elements));
+            }
+        }
+    }
+
+    if (control) {
+        control->setProgressValueAndText(
+            80, QObject::tr("Applying stage transforms…"));
     }
 
     {
@@ -458,6 +490,11 @@ void Database::import(SD::SimulationData& data, bool legacy_import) {
         }
 
         m_registry.clear<StageComponent>();
+    }
+
+    if (control) {
+        control->setProgressValueAndText(
+            90, QObject::tr("Applying ray source and settings…"));
     }
 
     ray_source_resource.set(RaySourceResource {
