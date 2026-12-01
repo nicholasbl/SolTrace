@@ -199,6 +199,19 @@ ColumnLayout {
                 }
 
                 STPropertyLabel {
+                    visible: App.view.sim.sky === SimulationViewState.Blueprint
+                    text: qsTr("Blueprint Preset")
+                }
+
+                STComboBox {
+                    Layout.fillWidth: true
+                    visible: App.view.sim.sky === SimulationViewState.Blueprint
+                    model: [qsTr("Classic Blue"), qsTr("Dark"), qsTr("Paper")]
+                    currentIndex: App.view.sim.blueprint_preset
+                    onActivated: App.view.sim.blueprint_preset = currentIndex
+                }
+
+                STPropertyLabel {
                     visible: App.view.sim.sky === SimulationViewState.Realistic
                     text: qsTr("Environment")
                 }

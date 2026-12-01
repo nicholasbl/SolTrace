@@ -12,6 +12,7 @@ Node {
     rotation: Quaternion.fromEulerAngles(-90, 0, 0)
 
     required property size viewportSize
+    required property color geometryColor
     readonly property real elevation: sunVisualization.elevation
     readonly property bool blueprintMode: App.view.sim.sky === SimulationViewState.Blueprint
     readonly property var rayGeometry: AppData.intersections.ray_geometry
@@ -24,7 +25,7 @@ Node {
         AppData.simulation.world_geometry_model.set_subdivision_scale(
                     App.view.sim.geometry_subdivision_scale)
         AppData.simulation.world_geometry_model.set_default_color(
-                    App.view.sim.geometry_color)
+                    geometryColor)
         AppData.flux.flux_map_world_model.set_surface_thickness(
                     App.view.sim.geometry_thickness)
         AppData.flux.flux_map_world_model.set_subdivision_scale(
@@ -32,6 +33,7 @@ Node {
     }
 
     Component.onCompleted: applyPerformanceSettings()
+    onGeometryColorChanged: AppData.simulation.world_geometry_model.set_default_color(geometryColor)
 
     SunVisualizationNode {
         id: sunVisualization
@@ -81,9 +83,6 @@ Node {
 
     Connections {
         target: App.view.sim
-        function onGeometry_color_changed() {
-            AppData.simulation.world_geometry_model.set_default_color(App.view.sim.geometry_color)
-        }
         function onGeometry_thickness_changed() {
             world_node.applyPerformanceSettings()
         }

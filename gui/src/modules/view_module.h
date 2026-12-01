@@ -42,6 +42,7 @@ public:
 
     enum class SkyType { Day, Blueprint, Adaptive, Realistic };
     enum class RealisticSkyType { Clear, PartlyCloudy, LowSun };
+    enum class BlueprintPreset { ClassicBlue, Dark, Paper };
 
     explicit SimulationViewState(QObject* parent = nullptr)
         : QObject(parent) { }
@@ -50,6 +51,7 @@ public:
     Q_ENUM(Perspective)
     Q_ENUM(SkyType)
     Q_ENUM(RealisticSkyType)
+    Q_ENUM(BlueprintPreset)
 
     Q_WRITABLE_PROPERTY(Camera, camera, Camera::Orbital)
     Q_WRITABLE_PROPERTY(Perspective, perspective, Perspective::Normal)
@@ -59,6 +61,9 @@ public:
     Q_WRITABLE_PROPERTY(RealisticSkyType,
                         realistic_sky,
                         RealisticSkyType::Clear)
+    Q_WRITABLE_PROPERTY(BlueprintPreset,
+                        blueprint_preset,
+                        BlueprintPreset::ClassicBlue)
 
     Q_WRITABLE_PROPERTY(double, sun_viz_scale, 50)
     Q_WRITABLE_PROPERTY(QColor, sun_color, "yellow")

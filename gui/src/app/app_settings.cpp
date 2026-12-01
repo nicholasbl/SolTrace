@@ -56,6 +56,14 @@ void AppSettings::load_session(AppData& app) {
         s.value("info_section", s.value("docs_section", 0)).toUInt());
 
     auto* sim = view->sim();
+    using BlueprintPreset = SimulationViewState::BlueprintPreset;
+    auto const preset = s.value("sim_blueprint_preset").toInt();
+    if (preset == static_cast<int>(BlueprintPreset::Dark) ||
+        preset == static_cast<int>(BlueprintPreset::Paper)) {
+        sim->set_blueprint_preset(static_cast<BlueprintPreset>(preset));
+    } else {
+        sim->set_blueprint_preset(BlueprintPreset::ClassicBlue);
+    }
     sim->set_perspective(static_cast<SimulationViewState::Perspective>(
         s.value("sim_perspective", 0).toInt()));
     sim->set_sun_viz(s.value("sim_sun_viz", true).toBool());
@@ -151,6 +159,7 @@ void AppSettings::save_session(AppData const& app) {
     s.setValue("info_section", view->info_section());
 
     auto* sim = view->sim();
+    s.setValue("sim_blueprint_preset", static_cast<int>(sim->blueprint_preset()));
     s.setValue("sim_perspective", static_cast<int>(sim->perspective()));
     s.setValue("sim_sun_viz", sim->sun_viz());
     s.setValue("sim_sun_viz_scale", sim->sun_viz_scale());

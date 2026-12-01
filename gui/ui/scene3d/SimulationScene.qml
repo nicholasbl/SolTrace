@@ -26,6 +26,21 @@ Item {
     property real initialAngle: 0.0
     property vector3d initialRotation: Qt.vector3d(0, 0, 0)
 
+    readonly property bool blueprintMode: App.view.sim.sky === SimulationViewState.Blueprint
+    readonly property var blueprintPalette: {
+        switch (App.view.sim.blueprint_preset) {
+        case SimulationViewState.Dark:
+            return { background: "#20252D", geometry: "#E4EAF0" }
+        case SimulationViewState.Paper:
+            return { background: "#F4F1E8", geometry: "#26323D" }
+        default:
+            return { background: "#0041BA", geometry: "white" }
+        }
+    }
+    readonly property color sceneGeometryColor: blueprintMode
+                                                ? blueprintPalette.geometry
+                                                : App.view.sim.geometry_color
+
     onIsDraggingChanged: {
         console.debug("[SimulationScene] gizmo isDragging=" + isDragging
                       + " activeAxis=" + activeAxis
@@ -220,12 +235,12 @@ Item {
 
             probeExposure: 1.2
 
-            clearColor: "#0041BA"
+            clearColor: root.blueprintPalette.background
 
             tonemapMode: SceneEnvironment.TonemapModeAces
 
             backgroundMode: {
-                if (App.view.sim.sky === SimulationViewState.Blueprint) {
+                if (root.blueprintMode) {
                     return SceneEnvironment.Color
                 }
 
@@ -333,11 +348,13 @@ Item {
 
         EditContentNode {
             id: edit_node
+            geometryColor: root.sceneGeometryColor
             visible: !App.view.simulation_content_view
         }
 
         SimulationResultNode {
             id: result_node
+            geometryColor: root.sceneGeometryColor
             visible: App.view.simulation_content_view
             viewportSize: Qt.size(view.width, view.height)
         }

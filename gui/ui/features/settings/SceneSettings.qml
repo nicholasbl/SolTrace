@@ -27,6 +27,7 @@ STScrollView {
 
         STPropertyPanel {
             Layout.fillWidth: true
+            visible: App.view.sim.sky !== SimulationViewState.Blueprint
 
             title: "Geometry"
             collapsed: false
@@ -82,7 +83,7 @@ STScrollView {
                             wrapMode: Text.WordWrap
                             text: "**Set the environment sky to one of the following options:**\n" +
                                   "- **Adaptive**: adapts to ray source elevation \n" +
-                                  "- **Blueprint**: neutral gray gradient\n" +
+                                  "- **Blueprint**: Classic Blue, Dark, or Paper solid background\n" +
                                   "- **Day**: bright blue sky\n" +
                                   "- **Realistic**: decorative, realistic skies"
                         }
