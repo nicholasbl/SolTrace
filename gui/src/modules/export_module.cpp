@@ -298,6 +298,10 @@ void ExportModule::export_current() {
         }
 
         ++files_written;
+        if (!result.get_success()->material_warning.isEmpty()) {
+            emit notify(ANotification::warning(
+                result.get_success()->material_warning));
+        }
     }
 
     if (export_flux_map_images() || export_flux_map_meshes()) {

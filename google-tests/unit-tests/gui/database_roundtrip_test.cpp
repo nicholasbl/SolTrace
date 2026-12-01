@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <QTemporaryDir>
+
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
@@ -524,6 +526,107 @@ void expect_sun_box_near(SolTrace::Result::SimulationResult& actual,
 }
 
 } // namespace
+
+TEST(DatabaseRoundTrip, MaterialFreeProbeAndFallbackSurfaces)
+{
+    using namespace SolTrace::GUI::Data;
+    Database database(QStringLiteral("Probes"));
+    auto sun = SD::make_ray_source<SD::Sun>();
+    sun->set_position(0.0, 0.0, 100.0);
+    sun->set_shape(SD::SunShape::GAUSSIAN, 4.65, 4.65, 0.1);
+    database.ray_source_resource.set({ .source = sun });
+
+    auto const probe = database.add_element(QStringLiteral("Probe"));
+    auto const group = database.add_element(QStringLiteral("Group Probe"));
+    auto const receiver =
+        database.add_element(QStringLiteral("Receiver"), group);
+    auto const backup = database.add_element(QStringLiteral("Backup"));
+    database.add_geometry_group(QStringLiteral("Flat"),
+                                { probe, group, receiver, backup });
+    database.set_virtual_element(probe, true);
+    database.set_virtual_element(group, true);
+    database.transform.patch(probe, [](auto& tf) { tf.position.z = 20.0; });
+    database.transform.patch(group, [](auto& tf) { tf.position.z = 10.0; });
+    database.transform.patch(receiver, [](auto& tf) { tf.position.z = -10.0; });
+    database.transform.patch(backup, [](auto& tf) { tf.position.z = -10.0; });
+
+    auto result = database.export_to_simdata();
+    ASSERT_TRUE(result) << result.get_failure().toStdString();
+    auto exported = result.get_success();
+    EXPECT_TRUE(exported->material_warning.contains(QStringLiteral("Receiver")));
+    EXPECT_TRUE(exported->material_warning.contains(QStringLiteral("Backup")));
+    EXPECT_FALSE(exported->material_warning.contains(QStringLiteral("Probe")));
+    EXPECT_FALSE(database.material_of(receiver).is_valid());
+
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto const path = directory.filePath(QStringLiteral("probes.json")).toStdString();
+    ASSERT_NO_THROW(exported->data->export_json_file(path));
+    SD::SimulationData reloaded;
+    ASSERT_NO_THROW(reloaded.import_json_file(path));
+
+    std::map<std::string, SD::element_ptr> surfaces;
+    for (auto it = reloaded.get_iterator(); !reloaded.is_at_end(it); ++it) {
+        if (!it->second->is_composite()) {
+            surfaces.emplace(it->second->get_name(), it->second);
+        }
+    }
+    ASSERT_EQ(surfaces.size(), 4u);
+    for (auto const* name : {"Probe", "Group Probe"}) {
+        ASSERT_TRUE(surfaces.contains(name));
+        auto const& element = surfaces.at(name);
+        EXPECT_TRUE(element->is_virtual());
+        auto const optics = element->get_optical_property_set();
+        ASSERT_NE(optics, nullptr);
+        double front_index, back_index;
+        optics->get_refraction_indices(front_index, back_index);
+        EXPECT_EQ(front_index, back_index);
+        for (auto side : {SD::OpticalSide::Front, SD::OpticalSide::Back}) {
+            EXPECT_EQ(optics->get_transmissivity(side), 1.0);
+            EXPECT_EQ(optics->get_reflectivity(side), 0.0);
+        }
+    }
+    ASSERT_TRUE(surfaces.contains("Receiver"));
+    ASSERT_TRUE(surfaces.contains("Backup"));
+    auto const receiver_optics = surfaces.at("Receiver")->get_optical_property_set();
+    ASSERT_NE(receiver_optics, nullptr);
+    EXPECT_EQ(receiver_optics, surfaces.at("Backup")->get_optical_property_set());
+    EXPECT_EQ(receiver_optics->get_name(), "Fallback Absorber");
+    for (auto side : {SD::OpticalSide::Front, SD::OpticalSide::Back}) {
+        EXPECT_EQ(receiver_optics->get_transmissivity(side), 0.0);
+        EXPECT_EQ(receiver_optics->get_reflectivity(side), 0.0);
+    }
+
+    Database imported(QStringLiteral("Reloaded"));
+    imported.import(reloaded, false, nullptr);
+    int visible_probes = 0;
+    for (auto entity : imported.as_registry().view<VirtualTagComponent>()) {
+        if (imported.geometry_of(entity).is_valid()) ++visible_probes;
+        EXPECT_FALSE(imported.material_of(entity).is_valid());
+    }
+    EXPECT_EQ(visible_probes, 2);
+
+    configure_tiny_deterministic_run(reloaded);
+    auto rays = run_native_trace(reloaded, true);
+    auto const records = collect_ray_records(*rays);
+    ASSERT_FALSE(records.empty());
+    auto const probe_id = surfaces.at("Probe")->get_id();
+    auto const receiver_id = surfaces.at("Receiver")->get_id();
+    for (auto const& ray : records) {
+        auto const probe_hit = std::ranges::find_if(ray->interactions, [&](auto const& hit) {
+            return hit->element == probe_id;
+        });
+        auto const receiver_hit = std::ranges::find_if(ray->interactions, [&](auto const& hit) {
+            return hit->element == receiver_id;
+        });
+        ASSERT_NE(probe_hit, ray->interactions.end());
+        ASSERT_NE(receiver_hit, ray->interactions.end());
+        EXPECT_LT(probe_hit, receiver_hit);
+        expect_vec_near(ray->interactions.front()->direction,
+                        (*probe_hit)->direction);
+        expect_vec_near((*probe_hit)->direction, (*receiver_hit)->direction);
+    }
+}
 
 TEST(RaySourceResource, ClonePreservesGuiSourceType)
 {

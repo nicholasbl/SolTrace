@@ -484,6 +484,10 @@ static bool save_common(SolTrace::GUI::Data::Database& source,
         emit notification.notify(Support::ANotification::info(
             QStringLiteral("File successfully saved.")));
     }
+    if (!pack->material_warning.isEmpty()) {
+        emit notification.notify(
+            Support::ANotification::warning(pack->material_warning));
+    }
 
     return true;
 }

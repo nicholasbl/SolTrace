@@ -241,6 +241,9 @@ void SimulationModule::run() {
     }
 
     auto sim_data = exported_result.get_success();
+    if (!sim_data->material_warning.isEmpty()) {
+        emit notify(ANotification::warning(sim_data->material_warning));
+    }
 
     auto backend = selected_backend();
     qCDebug(simulationLog) << Q_FUNC_INFO << magic_enum::enum_name(backend);
