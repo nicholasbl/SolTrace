@@ -80,6 +80,7 @@ public:
     double  sun_area        = 0.0;
     quint64 sun_ray_count   = 0;
     double  ray_area_weight = 0.0;
+    bool    max_rays_reached = false;
 
     Support::SparseGrid3D<float> ray_volume;
 

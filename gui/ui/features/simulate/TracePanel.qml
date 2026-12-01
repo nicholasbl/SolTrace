@@ -16,6 +16,31 @@ STScrollView {
 
     property bool showProgressStatus: false
     property bool simulationRunning: AppData.simulation.is_running
+    property bool customRayCountSelected: false
+    property bool customMaxRayCountSelected: false
+
+    readonly property int autoRayCountValue: 0
+    readonly property int customRayCountValue: -1
+    readonly property var rayCountPresets: [
+        { text: qsTr("10k"), value: 10000 },
+        { text: qsTr("100k"), value: 100000 },
+        { text: qsTr("500k"), value: 500000 },
+        { text: qsTr("1M"), value: 1000000 },
+        { text: qsTr("100M"), value: 100000000 },
+        { text: qsTr("500M"), value: 500000000 }
+    ]
+    readonly property var customRayCountOption: {
+        return { text: qsTr("Custom"), value: root.customRayCountValue }
+    }
+    readonly property var maxRayCountPresets: root.rayCountPresets.concat([
+        { text: qsTr("2B"), value: AppData.simulation.ray_count_limit }
+    ])
+
+    function rayCountSelection(presets, count, customSelected) {
+        if (customSelected || !presets.some(preset => preset.value === count))
+            return customRayCountValue
+        return count
+    }
 
     onSimulationRunningChanged: {
         if (simulationRunning) {
@@ -63,74 +88,98 @@ STScrollView {
             }
 
             STFormRow {
-                label: "# of Rays"
+                label: qsTr("# Rays to Collect")
 
-                STSpinBox {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    from: 1
-                    to: 1000000000
-                    stepSize: 1
-                    editable: true
 
-                    property bool keyStepUp: false
-                    property bool keyStepDown: false
-                    Keys.onPressed: (event) => {
-                        keyStepUp = event.key === Qt.Key_Up
-                        keyStepDown = event.key === Qt.Key_Down
+                    STComboBox {
+                        id: rayCountPicker
+                        Layout.fillWidth: true
+                        model: root.rayCountPresets.concat([root.customRayCountOption])
+                        textRole: "text"
+                        valueRole: "value"
+                        currentValue: root.rayCountSelection(
+                                          root.rayCountPresets, AppData.simulation.ray_count,
+                                          root.customRayCountSelected)
+                        Accessible.name: qsTr("Rays to Collect")
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Only rays that hit a scene element count toward this target.")
+
+                        onActivated: index => {
+                            const selected = valueAt(index)
+                            root.customRayCountSelected = selected === root.customRayCountValue
+                            if (!root.customRayCountSelected)
+                                AppData.simulation.update_ray_count(selected)
+                        }
                     }
 
-                    // Typed values are used as-is; only button/key steps are rescaled
-                    onValueModified: {
-                        var current = AppData.simulation.ray_count
-                        var newValue = value
-                        if (keyStepDown || value < current) {
-                            // Hack: I couldn't get up/down.pressed to work because of indicator
-                            if (current - value === stepSize)
-                                newValue = Math.max(from, Math.round(current / 10))
-                        }
-                        if (keyStepUp || value > current) {
-                            if (value - current === stepSize)
-                                newValue = Math.min(to, current * 10)
-                        }
-                        AppData.simulation.update_ray_count(newValue)
-                        keyStepUp = keyStepDown = false
+                    STSpinBox {
+                        Layout.fillWidth: true
+                        visible: rayCountPicker.currentValue === root.customRayCountValue
+                        from: 1
+                        to: AppData.simulation.ray_count_limit
+                        value: AppData.simulation.ray_count
+                        Accessible.name: qsTr("Custom rays to collect")
+                        onValueModified: AppData.simulation.update_ray_count(value)
                     }
-                    value: AppData.simulation.ray_count
                 }
             }
 
             STFormRow {
-                label: "Max # Rays Traced"
+                label: qsTr("Maximum Ray Launch Limit")
 
-                STSpinBox {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    from: 1
 
-                    to: 1000000000
+                    STComboBox {
+                        id: maxRayCountPicker
+                        Layout.fillWidth: true
+                        model: [{ text: qsTr("Auto"), value: root.autoRayCountValue }]
+                            .concat(root.maxRayCountPresets, [root.customRayCountOption])
+                        textRole: "text"
+                        valueRole: "value"
+                        currentValue: AppData.simulation.max_ray_count_auto
+                                      ? root.autoRayCountValue
+                                      : root.rayCountSelection(
+                                            root.maxRayCountPresets,
+                                            AppData.simulation.max_ray_count,
+                                            root.customMaxRayCountSelected)
+                        Accessible.name: qsTr("Ray Launch Limit")
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("The trace stops at this limit even if it has collected fewer rays than requested.")
 
-                    property bool keyStepUp: false
-                    property bool keyStepDown: false
-                    Keys.onPressed: (event) => {
-                        keyStepUp = event.key === Qt.Key_Up
-                        keyStepDown = event.key === Qt.Key_Down
+                        onActivated: index => {
+                            const selected = valueAt(index)
+                            root.customMaxRayCountSelected = selected === root.customRayCountValue
+                            if (selected === root.autoRayCountValue)
+                                AppData.simulation.use_automatic_max_ray_count()
+                            else
+                                AppData.simulation.update_max_ray_count(
+                                    root.customMaxRayCountSelected
+                                    ? AppData.simulation.max_ray_count : selected)
+                        }
                     }
 
-                    onValueModified: {
-                        var current = AppData.simulation.max_ray_count
-                        var newValue = value
-                        if (keyStepDown || value < current) {
-                            // Hack: I couldn't get up/down.pressed to work because of indicator
-                            if (current - value === stepSize)
-                                newValue = Math.max(from, Math.round(current / 10))
-                        }
-                        if (keyStepUp || value > current) {
-                            if (value - current === stepSize)
-                                newValue = Math.min(to, current * 10)
-                        }
-                        AppData.simulation.update_max_ray_count(newValue)
-                        keyStepUp = keyStepDown = false
+                    Label {
+                        Layout.fillWidth: true
+                        opacity: 0.65
+                        wrapMode: Text.Wrap
+                        Layout.alignment: Qt.AlignRight
+                        text: qsTr("Maximum %1 launches").arg(
+                                  Number(AppData.simulation.max_ray_count)
+                                      .toLocaleString(Qt.locale(), "f", 0))
                     }
-                    value: AppData.simulation.max_ray_count
+
+                    STSpinBox {
+                        Layout.fillWidth: true
+                        visible: maxRayCountPicker.currentValue === root.customRayCountValue
+                        from: 1
+                        to: AppData.simulation.ray_count_limit
+                        value: AppData.simulation.max_ray_count
+                        Accessible.name: qsTr("Custom ray launch limit")
+                        onValueModified: AppData.simulation.update_max_ray_count(value)
+                    }
                 }
             }
 

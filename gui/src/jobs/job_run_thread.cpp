@@ -74,7 +74,8 @@ make_runner(ThreadRunnerBackend backend) {
 
 void construct_result(QPromise<SimResult>&                promise,
                       SimDataPtr                          exported_source,
-                      SolTrace::Result::SimulationResult& result) {
+                      SolTrace::Result::SimulationResult& result,
+                      bool                                max_rays_reached) {
 
     SECTION(90, "Building lookup tables");
 
@@ -86,6 +87,7 @@ void construct_result(QPromise<SimResult>&                promise,
 
     auto destination = SolTrace::GUI::Data::SimulationResult::convert(opts);
 
+    destination->max_rays_reached = max_rays_reached;
     destination->database = std::move(exported_source->source_database);
 
     SECTION(100, "Done");
@@ -225,14 +227,12 @@ void execute_thread_runner(QPromise<SimResult>&      promise,
             // we really shouldnt get here
             qWarning("Sim result declares running, but was finished??");
             break;
-        case SolTrace::Runner::RunnerStatus::SUCCESS: break;
+        case SolTrace::Runner::RunnerStatus::SUCCESS:
+        case SolTrace::Runner::RunnerStatus::MAXRAYS: break;
         case SolTrace::Runner::RunnerStatus::TIMEOUT:
             promise.setProgressValueAndText(100, "Simulation timed out");
             promise.emplaceResult(QStringLiteral("The simulation timed out."));
             return;
-        case SolTrace::Runner::RunnerStatus::MAXRAYS:
-            qWarning() << Q_FUNC_INFO << "Max ray count reached; results are partial.";
-            break;
         default:
             promise.setProgressValueAndText(100, "Simulation failed");
             promise.emplaceResult(
@@ -256,7 +256,11 @@ void execute_thread_runner(QPromise<SimResult>&      promise,
         qDebug() << Q_FUNC_INFO
                  << "Traced:" << current_runner->get_number_rays_traced();
 
-        return construct_result(promise, data, soltrace_result);
+        construct_result(
+            promise,
+            data,
+            soltrace_result,
+            run_result == SolTrace::Runner::RunnerStatus::MAXRAYS);
 
     } catch (std::exception& e) {
         promise.emplaceResult(QString(e.what()));

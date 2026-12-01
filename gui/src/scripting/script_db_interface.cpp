@@ -204,12 +204,14 @@ bool read_user_distribution(QJsonValue const&    value,
     return !angles.empty() && angles.size() == intensities.size();
 }
 
+constexpr double DEFAULT_GAUSSIAN_SIGMA = 2.73;
+
 void ensure_sun(SolTrace::GUI::Data::RaySourceResource& resource) {
     if (!resource.source) {
         resource.source = SD::make_ray_source<SD::Sun>();
         resource.source->set_position(0.0, 0.0, 1.0);
         resource.source->set_shape(
-            SD::SunShape::GAUSSIAN, 4.65, 4.65, 0.1, { }, { });
+            SD::SunShape::GAUSSIAN, DEFAULT_GAUSSIAN_SIGMA, 4.65, 0.1, { }, { });
         resource.source->set_gen_type(SD::GenType::RANDOM);
     }
 }
@@ -228,7 +230,7 @@ void patch_sun_shape(SD::ray_source_ptr const& source,
     auto half_width = source->get_half_width();
     auto csr        = source->get_circumsolar_ratio();
 
-    if (std::isnan(sigma)) { sigma = 2.73; }
+    if (std::isnan(sigma)) { sigma = DEFAULT_GAUSSIAN_SIGMA; }
     if (std::isnan(half_width)) { half_width = 4.65; }
     if (std::isnan(csr)) { csr = 0.1; }
 
@@ -1041,22 +1043,53 @@ void ScriptDBInterface::set_geometry_properties(
     QJsonObject                 object) {
     if (!m_database || !m_database->valid(entity)) return;
 
-    m_database->geometry_parameters.try_patch(
-        entity, [&](SolTrace::GUI::Data::GeometryComponent& geometry) {
-            try {
-                if (object.value("aperture").isObject()) {
-                    geometry.aperture = SD::Aperture::make_aperture_from_json(
-                        to_njson(object.value("aperture").toObject()));
+    auto const aperture_object = object.value("aperture");
+    auto const surface_object = object.value("surface");
+    try {
+        SD::aperture_ptr aperture;
+        SD::surface_ptr surface;
+        if (aperture_object.isObject()) {
+            aperture = SD::Aperture::make_aperture_from_json(
+                to_njson(aperture_object.toObject()));
+        }
+        if (surface_object.isObject()) {
+            auto node = to_njson(surface_object.toObject());
+            if (node.value("surface_type", "") == "PARABOLA") {
+                if (!node.contains("vertex_curv_x") &&
+                    !node.contains("vertex_curv_y")) {
+                    // Existing scripts may still supply focal lengths.
+                    auto curvature = [&node](char const* key) {
+                        auto const& value = node.at(key);
+                        if (value.is_null()) return 0.0;
+                        auto const focal_length = value.get<double>();
+                        return focal_length == 0.0
+                                   ? 0.0
+                                   : SD::Parabola::curvature_from_focal_length(
+                                         focal_length);
+                    };
+                    node["vertex_curv_x"] = curvature("focal_length_x");
+                    node["vertex_curv_y"] = curvature("focal_length_y");
                 }
-
-                if (object.value("surface").isObject()) {
-                    geometry.surface = SD::make_surface_from_json(
-                        to_njson(object.value("surface").toObject()));
+                if (node.at("vertex_curv_x").get<double>() == 0.0 &&
+                    node.at("vertex_curv_y").get<double>() == 0.0) {
+                    node = { { "surface_type", "FLAT" } };
                 }
-            } catch (std::exception const& e) {
-                qWarning() << "Failed to set geometry properties:" << e.what();
             }
-        });
+            surface = SD::make_surface_from_json(node);
+        }
+
+        m_database->geometry_parameters.try_patch(
+            entity, [&](SolTrace::GUI::Data::GeometryComponent& geometry) {
+                if (aperture_object.isObject()) {
+                    geometry.aperture = std::move(aperture);
+                }
+                if (surface_object.isObject()) {
+                    geometry.surface = std::move(surface);
+                }
+            });
+    } catch (std::exception const& e) {
+        qWarning() << "Failed to set geometry properties:" << e.what();
+    }
 }
 
 void ScriptDBInterface::remove_geometry(SolTrace::GUI::Data::Entity entity) {

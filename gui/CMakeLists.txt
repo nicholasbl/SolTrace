@@ -265,31 +265,23 @@ qt_add_translations(SolTrace
     LRELEASE_TARGET SolTrace_release_translations
 )
 
-# Add examples folder
+# Keep the build's example directory in sync even when only assets change.
 if(APPLE)
-    # Copies into .app/Contents/Resources/examples
-    set(EXAMPLES_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/assets/examples")
-    file(GLOB_RECURSE EXAMPLE_FILES "${EXAMPLES_ROOT}/*")
-    list(FILTER EXAMPLE_FILES EXCLUDE REGEX "/\\.DS_Store$")
-    foreach(EXAMPLE_FILE ${EXAMPLE_FILES})
-        file(RELATIVE_PATH EXAMPLE_REL "${EXAMPLES_ROOT}" "${EXAMPLE_FILE}")
-        get_filename_component(EXAMPLE_REL_DIR "${EXAMPLE_REL}" DIRECTORY)
-        if(EXAMPLE_REL_DIR)
-            set(EXAMPLE_DEST "Resources/examples/${EXAMPLE_REL_DIR}")
-        else()
-            set(EXAMPLE_DEST "Resources/examples")
-        endif()
-        set_source_files_properties("${EXAMPLE_FILE}" PROPERTIES
-            MACOSX_PACKAGE_LOCATION "${EXAMPLE_DEST}")
-    endforeach()
-    target_sources(SolTrace PRIVATE ${EXAMPLE_FILES})
+    set(EXAMPLE_DEST "$<TARGET_BUNDLE_CONTENT_DIR:SolTrace>/Resources/examples")
 else()
-    # Copies alongside the binary
-    add_custom_command(TARGET SolTrace POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/examples"
-        "$<TARGET_FILE_DIR:SolTrace>/examples")
+    set(EXAMPLE_DEST "$<TARGET_FILE_DIR:SolTrace>/examples")
 endif()
+cmake_policy(PUSH)
+# These directory expressions must not make the sync target depend on SolTrace.
+cmake_policy(SET CMP0112 NEW)
+add_custom_target(SolTraceExamples
+    COMMAND ${CMAKE_COMMAND}
+        "-DEXAMPLES_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/assets/examples"
+        "-DEXAMPLES_DEST=${EXAMPLE_DEST}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SyncExamples.cmake"
+    VERBATIM)
+cmake_policy(POP)
+add_dependencies(SolTrace SolTraceExamples)
 
 CPMAddPackage(
     NAME EnTT

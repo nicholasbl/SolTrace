@@ -107,7 +107,7 @@ SurfaceParameterModel::SurfaceParameterModel(QObject* parent)
 
                 database()->geometry_parameters.try_patch(
                     m_current_group, [this](GeometryComponent& params) {
-                        if (params.surface) { write_back(*params.surface); }
+                        if (params.surface) { write_back(params.surface); }
                     });
             });
 
@@ -200,16 +200,16 @@ void SurfaceParameterModel::set_from(SD::Surface const& surface) {
     this->reset(ret);
 }
 
-void SurfaceParameterModel::write_back(SD::Surface& surface) const {
-    switch (surface.my_type) {
+void SurfaceParameterModel::write_back(SD::surface_ptr& surface) const {
+    switch (surface->my_type) {
     case SD::CONE: {
-        auto* ptr = dynamic_cast<SD::Cone*>(&surface);
+        auto* ptr = dynamic_cast<SD::Cone*>(surface.get());
         if (!ptr || m_records.isEmpty()) break;
         ptr->half_angle = m_records[0].content;
         break;
     }
     case SD::CYLINDER: {
-        auto* ptr = dynamic_cast<SD::Cylinder*>(&surface);
+        auto* ptr = dynamic_cast<SD::Cylinder*>(surface.get());
         if (!ptr || m_records.isEmpty()) break;
         ptr->radius =
             m_records[0].content == 0.0 ? 0.0 : 1.0 / m_records[0].content;
@@ -217,14 +217,20 @@ void SurfaceParameterModel::write_back(SD::Surface& surface) const {
     }
     case SD::FLAT: break;
     case SD::PARABOLA: {
-        auto* ptr = dynamic_cast<SD::Parabola*>(&surface);
+        auto* ptr = dynamic_cast<SD::Parabola*>(surface.get());
         if (!ptr || m_records.size() < 2) break;
-        ptr->vertex_curv_x = m_records[0].content;
-        ptr->vertex_curv_y = m_records[1].content;
+        auto const curvature_x = m_records[0].content;
+        auto const curvature_y = m_records[1].content;
+        if (curvature_x == 0.0 && curvature_y == 0.0) {
+            surface = SD::make_surface<SD::Flat>();
+        } else {
+            ptr->vertex_curv_x = curvature_x;
+            ptr->vertex_curv_y = curvature_y;
+        }
         break;
     }
     case SD::SPHERE: {
-        auto* ptr = dynamic_cast<SD::Sphere*>(&surface);
+        auto* ptr = dynamic_cast<SD::Sphere*>(surface.get());
         if (!ptr || m_records.isEmpty()) break;
         ptr->vertex_curv = m_records[0].content;
         break;

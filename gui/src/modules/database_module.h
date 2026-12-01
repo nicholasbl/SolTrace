@@ -68,7 +68,7 @@ class DatabaseModule : public Support::StructModelAdapter<DatabaseRecord> {
     Q_PROPERTY(QUrl examples_folder READ examples_folder CONSTANT)
     Q_WRITABLE_PROPERTY(QString,
                         default_example_filename,
-                        "Power-tower-surround_singlefacet.stinput")
+                        "Power-tower-surround_singlefacet.json")
     Q_PROPERTY(QUrl default_example READ default_example)
 
     QUrl examples_folder() const;

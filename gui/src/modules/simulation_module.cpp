@@ -110,17 +110,11 @@ void SimulationModule::job_done() {
 
 void SimulationModule::publish_completed_result(
     SolTrace::GUI::Data::SimulationResultPtr results) {
-    if (m_running_requested_max_ray_count > 0 &&
-        results->sun_ray_count >= m_running_requested_max_ray_count &&
-        static_cast<uint64_t>(results->records.size()) <
-            m_running_requested_ray_count) {
-        emit notify(ANotification::warning(
-            QString(
-                "Simulation reached the maximum traced ray limit (%1) before "
-                "collecting the requested %2 result rays. Increase Max # Rays "
-                "Traced to collect more rays.")
-                .arg(m_running_requested_max_ray_count)
-                .arg(m_running_requested_ray_count)));
+    if (results->max_rays_reached) {
+        emit notify(ANotification::warning(tr(
+            "Simulation reached the ray launch limit. Partial results are "
+            "available in Analyze. Increase Ray Launch Limit to collect "
+            "more rays.")));
     } else {
         emit notify(ANotification::info(QString(
             "A simulation has completed. Check analysis for new data.")));
@@ -174,8 +168,13 @@ SimulationModule::SimulationModule(QObject* parent)
 #ifdef Q_OS_WASM
     set_max_threads(1);
     set_ray_count(500);
-    set_max_ray_count(500);
 #endif
+    connect(this, &SimulationModule::ray_count_changed, this, [this] {
+        if (max_ray_count_auto()) {
+            set_max_ray_count(automatic_max_ray_count(ray_count()));
+        }
+    });
+    use_automatic_max_ray_count();
 
 #ifdef SOLTRACE_HAS_EMBREE_RUNNER
     set_runner(Runner::Embree);
@@ -242,9 +241,6 @@ void SimulationModule::run() {
     }
 
     auto sim_data = exported_result.get_success();
-
-    m_running_requested_ray_count     = m_ray_count;
-    m_running_requested_max_ray_count = m_max_ray_count;
 
     auto backend = selected_backend();
     qCDebug(simulationLog) << Q_FUNC_INFO << magic_enum::enum_name(backend);
@@ -392,14 +388,24 @@ void SimulationModule::duplicate_current_result_for_edit() {
     emit edit_result_copy_requested(m_current_result);
 }
 
+uint32_t SimulationModule::automatic_max_ray_count(uint32_t count) const {
+    int64_t rounded_max = 10;
+    while (rounded_max <= count) { rounded_max *= 10; }
+    return std::min<int64_t>(rounded_max, ray_count_limit());
+}
+
 void SimulationModule::update_ray_count(int new_count) {
-    if (new_count > max_ray_count()) { set_max_ray_count(new_count * 10); }
-    set_ray_count(new_count);
+    set_ray_count(std::clamp(new_count, 1, ray_count_limit()));
 }
 
 void SimulationModule::update_max_ray_count(int new_max) {
-    if (new_max < ray_count()) { set_ray_count(new_max); }
-    set_max_ray_count(new_max);
+    set_max_ray_count(std::clamp(new_max, 1, ray_count_limit()));
+    set_max_ray_count_auto(false);
+}
+
+void SimulationModule::use_automatic_max_ray_count() {
+    set_max_ray_count(automatic_max_ray_count(ray_count()));
+    set_max_ray_count_auto(true);
 }
 
 } // namespace SolTrace::GUI::App

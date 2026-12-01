@@ -170,8 +170,7 @@ QUrl DatabaseModule::examples_folder() const {
 #else
     QDir installedExamples(appDir);
     installedExamples.cdUp();
-    installedExamples.cd("share/SolTrace/assets/examples");
-    if (installedExamples.exists()) {
+    if (installedExamples.cd("share/SolTrace/assets/examples")) {
         return QUrl::fromLocalFile(installedExamples.absolutePath());
     }
 
