@@ -129,6 +129,8 @@ STScrollView {
                     from: 1
                     to: 10
                     value: AppData.view.point_size
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Marker diameter in screen pixels.")
                     onValueChanged: {
                         AppData.view.point_size = value
                     }

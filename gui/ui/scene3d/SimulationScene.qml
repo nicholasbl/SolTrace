@@ -339,6 +339,7 @@ Item {
         SimulationResultNode {
             id: result_node
             visible: App.view.simulation_content_view
+            viewportSize: Qt.size(view.width, view.height)
         }
     }
 

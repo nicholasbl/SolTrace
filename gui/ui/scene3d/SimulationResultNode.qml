@@ -11,8 +11,12 @@ Node {
     id: world_node
     rotation: Quaternion.fromEulerAngles(-90, 0, 0)
 
+    required property size viewportSize
     readonly property real elevation: sunVisualization.elevation
     readonly property bool blueprintMode: App.view.sim.sky === SimulationViewState.Blueprint
+    readonly property var rayGeometry: AppData.intersections.ray_geometry
+    readonly property bool pointMode: rayGeometry.isect_mode === RayGeometry.Point
+    readonly property bool useRayColorMap: rayGeometry.texture_mode !== RayGeometry.SolidColor
 
     function applyPerformanceSettings() {
         AppData.simulation.world_geometry_model.set_surface_thickness(
@@ -89,32 +93,54 @@ Node {
     }
 
     Model {
-        id: intersection_model
-        visible: AppData.view.show_intersections
+        visible: AppData.view.show_intersections && !world_node.pointMode
         opacity: AppData.view.intersection_opacity
-        geometry: AppData.intersections.ray_geometry
-
-        property bool use_color_map: AppData.intersections.ray_geometry.texture_mode
-                                     !== RayGeometry.SolidColor
-
-        Texture {
-            id: b_to_w_texture
-            source: AppData.color_maps.source_for(App.view.ray_color_map)
-        }
+        geometry: world_node.rayGeometry
 
         materials : [
             PrincipledMaterial {
                 metalness: 0
                 roughness: 1
                 lighting: PrincipledMaterial.NoLighting
-                baseColor: intersection_model.use_color_map
+                baseColor: world_node.useRayColorMap
                            ? "white"
                            : AppData.view.ray_color
-                baseColorMap: intersection_model.use_color_map ?
-                                  b_to_w_texture : null
-                pointSize: AppData.view.point_size
+                baseColorMap: world_node.useRayColorMap ? rayColorMap : null
             }
         ]
+    }
+
+    Texture {
+        id: rayColorMap
+        source: AppData.color_maps.source_for(App.view.ray_color_map)
+    }
+
+    Model {
+        visible: AppData.view.show_intersections && world_node.pointMode
+                 && AppData.view.intersection_opacity > 0
+        geometry: world_node.rayGeometry.marker_geometry
+        instancing: world_node.rayGeometry.marker_instances
+        castsShadows: false
+        castsReflections: false
+
+        materials: CustomMaterial {
+            shadingMode: CustomMaterial.Unshaded
+            vertexShader: "qrc:/assets/shaders/ray-marker.vert"
+            fragmentShader: "qrc:/assets/shaders/ray-marker.frag"
+
+            property vector2d viewportPixels: Qt.vector2d(world_node.viewportSize.width,
+                                                         world_node.viewportSize.height)
+            property real markerSize: AppData.view.point_size
+            property real markerOpacity: AppData.view.intersection_opacity
+            property color markerColor: AppData.view.ray_color
+            property bool useColorMap: world_node.useRayColorMap
+            property TextureInput colorMap: TextureInput { texture: rayColorMap }
+
+            readonly property bool translucent: markerOpacity < 1
+                                                 || (!useColorMap && markerColor.a < 1)
+            sourceBlend: translucent ? CustomMaterial.SrcAlpha : CustomMaterial.NoBlend
+            destinationBlend: translucent ? CustomMaterial.OneMinusSrcAlpha : CustomMaterial.NoBlend
+        }
     }
 
     Repeater3D {
