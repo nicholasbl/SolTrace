@@ -7,6 +7,7 @@
 #include "support/structmodel.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QUrl>
 
 #include <variant>
@@ -83,12 +84,18 @@ class DatabaseModule : public Support::StructModelAdapter<DatabaseRecord> {
 public:
     DatabaseModule(QObject* parent = nullptr);
 
+    /// Create the initial blank scene, which can be discarded if untouched.
+    void create_startup_scene();
+
+    /// Suggest a JSON path for the current scene in the given save folder.
+    QUrl suggested_save_url(QUrl const& folder) const;
+
 public slots:
     /// Open a native file picker and load the selected SolTrace input file.
     bool open_file_dialog();
 
     /// Open a native file picker and save the current database.
-    bool save_current_dialog();
+    void save_current_dialog();
 
     /// Load a database from a URL. name_override is used for display only.
     void load_url(QUrl, QString name_override = "");
@@ -129,6 +136,11 @@ public slots:
 signals:
     void notify(SolTrace::GUI::Support::ANotification);
     void cancel_current_load(QPrivateSignal);
+
+private:
+    QString suggested_save_filename() const;
+
+    QPointer<Data::Database> m_startup_scene;
 };
 
 } // namespace SolTrace::GUI::App

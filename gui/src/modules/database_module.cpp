@@ -6,18 +6,19 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QRegularExpression>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QTimer>
+#include <QWindow>
 #include <QtConcurrent/qtconcurrentrun.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qfuturewatcher.h>
 #include <QtGlobal>
-
-#ifdef Q_OS_WASM
-#    include <QFileDialog>
-#endif
 
 #include <exception>
 #include <utility>
@@ -31,6 +32,7 @@ QString import_name_filter() {
 }
 
 constexpr qsizetype MAX_RECENT_FILE_COUNT = 5;
+constexpr auto LAST_SAVE_FOLDER = "save_file_history/last_selected_folder";
 
 bool has_supported_file_suffix(QFileInfo const& file) {
     auto const suffix = file.suffix();
@@ -192,6 +194,16 @@ void DatabaseModule::file_ready(QUrl, LoadedFile result) {
         database->set_modified(false);
         store_push_append({ .database = database });
 
+        // The loaded scene is already selected by rowsInserted.
+        if (m_startup_scene) {
+            for (int row = 0; row < rowCount(); ++row) {
+                if (get_at(row)->database == m_startup_scene) {
+                    delete_db_at_index(row);
+                    break;
+                }
+            }
+        }
+
         notify(Support::ANotification::info(
             QString("Loaded scene: %1").arg(database->name())));
     }
@@ -284,12 +296,32 @@ void DatabaseModule::load_new() {
     load_url(QUrl());
 }
 
+void DatabaseModule::create_startup_scene() {
+    if (rowCount() != 0 || is_loading()) return;
+
+    load_new();
+    auto const* record = get_at(0);
+    if (!record || !record->database || record->database->modified()) return;
+
+    auto* const database = record->database.data();
+    m_startup_scene      = database;
+    connect(database,
+            &Data::Database::modified_changed,
+            this,
+            [this, database] {
+                // Keep edited scenes even after a save clears the dirty flag.
+                if (m_startup_scene == database && database->modified()) {
+                    m_startup_scene.clear();
+                }
+            });
+}
+
 bool DatabaseModule::open_file_dialog() {
 #ifndef Q_OS_WASM
     return false;
 #else
     if (is_loading()) {
-        emit notify(ANotification::warning(
+        emit notify(Support::ANotification::warning(
             "A file is already loading. Please wait for it to finish."));
         return true;
     }
@@ -303,7 +335,7 @@ bool DatabaseModule::open_file_dialog() {
             file.setAutoRemove(false);
 
             if (!file.open()) {
-                emit notify(ANotification::error(
+                emit notify(Support::ANotification::error(
                     QStringLiteral(
                         "Could not create a temporary import file: %1")
                         .arg(file.errorString())));
@@ -312,7 +344,7 @@ bool DatabaseModule::open_file_dialog() {
 
             auto const bytes_written = file.write(content);
             if (bytes_written != content.size()) {
-                emit notify(ANotification::error(
+                emit notify(Support::ANotification::error(
                     QStringLiteral("Could not stage the selected file: %1")
                         .arg(file.errorString())));
                 return;
@@ -477,25 +509,89 @@ bool DatabaseModule::export_current_json(QString path) {
     return save_common(*m_current_database, std::move(path), *this);
 }
 
-bool DatabaseModule::save_current_dialog() {
-#ifndef Q_OS_WASM
-    return false;
-#else
-    if (!m_current_database) {
-        notify(ANotification::error(QStringLiteral(
-            "An internal error was encountered trying to save the scene.")));
-        return true;
+QString DatabaseModule::suggested_save_filename() const {
+    static QRegularExpression const scene_suffix(
+        QStringLiteral(R"((?:\.(?:json|stinput))+$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static QRegularExpression const invalid_characters(
+        QStringLiteral(R"([<>:"/\\|?*\x00-\x1f\x7f])"));
+    static QRegularExpression const trailing_dots_or_spaces(
+        QStringLiteral(R"([.\s]+$)"));
+    static QRegularExpression const windows_device_name(
+        QStringLiteral(R"(^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9\x{B9}\x{B2}\x{B3}]) *(?:\.|$))"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    auto name = m_current_database ? m_current_database->name() : QString();
+    name = name.trimmed();
+    name.remove(trailing_dots_or_spaces);
+    name.remove(scene_suffix);
+    name.remove(trailing_dots_or_spaces);
+    name.replace(invalid_characters, QStringLiteral("_"));
+
+    if (name.isEmpty()) name = QStringLiteral("Untitled");
+    if (windows_device_name.match(name).hasMatch()) name.prepend(u'_');
+
+    return name + QStringLiteral(".json");
+}
+
+QUrl DatabaseModule::suggested_save_url(QUrl const& folder) const {
+    auto path = folder.toLocalFile();
+    if (path.isEmpty() || !QDir(path).exists()) {
+        path =
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        if (path.isEmpty() || !QDir(path).exists()) path = QDir::homePath();
     }
 
+    return QUrl::fromLocalFile(
+        QDir(path).absoluteFilePath(suggested_save_filename()));
+}
+
+void DatabaseModule::save_current_dialog() {
+    if (!m_current_database) {
+        notify(Support::ANotification::error(QStringLiteral(
+            "An internal error was encountered trying to save the scene.")));
+        return;
+    }
+
+#ifndef Q_OS_WASM
+    auto const folder = QSettings().value(LAST_SAVE_FOLDER).toUrl();
+    auto const suggestion = suggested_save_url(folder);
+    auto* const dialog = new QFileDialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Save Scene"));
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    dialog->setFileMode(QFileDialog::AnyFile);
+    dialog->setNameFilter(tr("JSON files (*.json)"));
+    dialog->setDefaultSuffix(QStringLiteral("json"));
+    dialog->setDirectory(QFileInfo(suggestion.toLocalFile()).absolutePath());
+    dialog->selectFile(suggestion.fileName());
+
+    if (auto* const parent = QGuiApplication::focusWindow()) {
+        dialog->winId();
+        dialog->windowHandle()->setTransientParent(parent);
+    }
+
+    connect(dialog,
+            &QFileDialog::fileSelected,
+            this,
+            [this, database = m_current_database](QString const& path) {
+                if (database && save_common(*database, path, *this)) {
+                    QSettings().setValue(
+                        LAST_SAVE_FOLDER,
+                        QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+                }
+            });
+    dialog->open();
+#else
     QTemporaryFile file(QDir::tempPath() +
                         QStringLiteral("/soltrace-export-XXXXXX.json"));
     file.setAutoRemove(true);
 
     if (!file.open()) {
-        emit notify(ANotification::error(
+        emit notify(Support::ANotification::error(
             QStringLiteral("Could not create a temporary export file: %1")
                 .arg(file.errorString())));
-        return true;
+        return;
     }
 
     auto const temp_path = file.fileName();
@@ -503,25 +599,22 @@ bool DatabaseModule::save_current_dialog() {
 
     if (!save_common(
             *m_current_database, temp_path, *this, false /* emit_success */)) {
-        return true;
+        return;
     }
 
     QFile exported_file(temp_path);
     if (!exported_file.open(QIODevice::ReadOnly)) {
-        emit notify(ANotification::error(
+        emit notify(Support::ANotification::error(
             QStringLiteral("Could not read the exported scene: %1")
                 .arg(exported_file.errorString())));
-        return true;
+        return;
     }
 
     auto const content = exported_file.readAll();
-    QFileDialog::saveFileContent(
-        content, m_current_database->name() + QStringLiteral(".json"));
+    QFileDialog::saveFileContent(content, suggested_save_filename());
 
-    emit notify(
-        ANotification::info(QStringLiteral("File successfully saved.")));
-
-    return true;
+    emit notify(Support::ANotification::info(
+        QStringLiteral("File successfully saved.")));
 #endif
 }
 
@@ -530,7 +623,9 @@ void DatabaseModule::delete_db_at_index(int index) {
     if (!record || !record->database) return;
 
     auto* const database_to_delete = record->database.data();
-    auto const  deleting_current =
+    if (m_startup_scene == database_to_delete) m_startup_scene.clear();
+
+    auto const deleting_current =
         !m_current_database || database_to_delete == m_current_database;
 
     if (rowCount() == 1) {

@@ -60,6 +60,7 @@ target_link_libraries(GUIUnitTests
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
+        Qt6::Widgets
         EnTT
         magic_enum
         simdata

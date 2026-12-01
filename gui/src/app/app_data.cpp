@@ -185,7 +185,7 @@ AppData::AppData(QObject*       parent,
     AppSettings::load_session(*this);
     apply_ui_locale(m_docs->locale());
 
-    m_file_source->load_new();
+    m_file_source->create_startup_scene();
 }
 
 void AppData::copy_build_info_to_clipboard() {

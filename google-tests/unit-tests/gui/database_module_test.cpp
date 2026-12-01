@@ -4,9 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUrl>
 
 #include <filesystem>
@@ -25,7 +27,55 @@ std::filesystem::path simple_test_case_path() {
            "gui/assets/examples/legacy_stinput/simple_test_case.stinput";
 }
 
+QUrl simple_test_case_url() {
+    return QUrl::fromLocalFile(
+        QString::fromStdString(simple_test_case_path().string()));
+}
+
+bool wait_for_load(App::DatabaseModule& module) {
+    if (!module.is_loading()) return true;
+
+    QEventLoop loop;
+    QObject::connect(&module,
+                     &App::DatabaseModule::is_loading_changed,
+                     &loop,
+                     &QEventLoop::quit);
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    return !module.is_loading();
+}
+
 } // namespace
+
+TEST(DatabaseModuleSave, SuggestsPortableJsonNamesForTheCurrentScene) {
+    App::DatabaseModule module;
+    QTemporaryDir temp_dir;
+    ASSERT_TRUE(temp_dir.isValid());
+    auto const folder = QUrl::fromLocalFile(temp_dir.path());
+
+    module.append_new(QStringLiteral("North Field.stinput"));
+    module.append_new(QStringLiteral("South Field.JSON."));
+    EXPECT_EQ(module.suggested_save_url(folder).toLocalFile(),
+              temp_dir.filePath(QStringLiteral("South Field.json")));
+    ASSERT_TRUE(module.set_current(0));
+    EXPECT_EQ(module.suggested_save_url(folder).toLocalFile(),
+              temp_dir.filePath(QStringLiteral("North Field.json")));
+
+    auto* const scene = module.current_database();
+    scene->set_name(QStringLiteral("  Field #2 / 50%: Test?.  "));
+    auto const suggestion = module.suggested_save_url(folder);
+    EXPECT_EQ(suggestion.toLocalFile(),
+              temp_dir.filePath(QStringLiteral("Field #2 _ 50%_ Test_.json")));
+    EXPECT_TRUE(suggestion.fragment().isEmpty());
+
+    scene->set_name(QStringLiteral("NUL.scene"));
+    EXPECT_EQ(module.suggested_save_url(folder).fileName(),
+              QStringLiteral("_NUL.scene.json"));
+
+    scene->set_name(QStringLiteral("   "));
+    EXPECT_EQ(module.suggested_save_url(folder).fileName(),
+              QStringLiteral("Untitled.json"));
+}
 
 TEST(DatabaseModuleSave, SaveCurrentWritesLoadableSceneFileAndNotifies) {
     App::DatabaseModule module;
@@ -114,6 +164,68 @@ TEST(DatabaseModuleDelete, ReplacesLastDatabaseWithBlank) {
     EXPECT_NE(module.current_database(), deleted);
     EXPECT_EQ(module.current_database()->name(), QStringLiteral("Untitled"));
     EXPECT_EQ(module.get_at(0)->database.data(), module.current_database());
+}
+
+TEST(DatabaseModuleLoad, RemovesOnlyTheUntouchedStartupScene) {
+    App::DatabaseModule module;
+    module.create_startup_scene();
+    ASSERT_EQ(module.rowCount(), 1);
+    ASSERT_NE(module.current_database(), nullptr);
+    EXPECT_FALSE(module.current_database()->modified());
+
+    module.load_new();
+    auto* const manual_scene = module.current_database();
+    ASSERT_EQ(module.rowCount(), 2);
+    ASSERT_NE(manual_scene, nullptr);
+    EXPECT_EQ(manual_scene->name(), QStringLiteral("Untitled"));
+
+    module.load_url(simple_test_case_url());
+    ASSERT_TRUE(wait_for_load(module));
+
+    ASSERT_EQ(module.rowCount(), 2);
+    EXPECT_EQ(module.get_at(0)->database.data(), manual_scene);
+    ASSERT_NE(module.current_database(), nullptr);
+    EXPECT_EQ(module.get_at(1)->database.data(), module.current_database());
+    EXPECT_EQ(module.current_database()->name(),
+              simple_test_case_url().fileName());
+}
+
+TEST(DatabaseModuleLoad, FailedLoadKeepsStartupSceneUntilASuccessfulLoad) {
+    App::DatabaseModule module;
+    module.create_startup_scene();
+    auto* const startup = module.current_database();
+    ASSERT_NE(startup, nullptr);
+
+    QTemporaryDir temp_dir;
+    ASSERT_TRUE(temp_dir.isValid());
+    module.load_url(QUrl::fromLocalFile(temp_dir.filePath("missing.json")));
+    ASSERT_TRUE(wait_for_load(module));
+    ASSERT_EQ(module.rowCount(), 1);
+    EXPECT_EQ(module.current_database(), startup);
+
+    module.load_url(simple_test_case_url());
+    ASSERT_TRUE(wait_for_load(module));
+    ASSERT_EQ(module.rowCount(), 1);
+    ASSERT_NE(module.current_database(), nullptr);
+    EXPECT_EQ(module.current_database()->name(),
+              simple_test_case_url().fileName());
+}
+
+TEST(DatabaseModuleLoad, KeepsStartupSceneEditedWhileFileIsLoading) {
+    App::DatabaseModule module;
+    module.create_startup_scene();
+    auto* const startup = module.current_database();
+    ASSERT_NE(startup, nullptr);
+
+    module.load_url(simple_test_case_url());
+    ASSERT_TRUE(module.is_loading());
+    startup->set_name(QStringLiteral("Edited scene"));
+    startup->set_modified(false); // Saving clears the dirty flag.
+    ASSERT_TRUE(wait_for_load(module));
+
+    ASSERT_EQ(module.rowCount(), 2);
+    EXPECT_EQ(module.get_at(0)->database.data(), startup);
+    EXPECT_EQ(module.get_at(1)->database.data(), module.current_database());
 }
 
 TEST(DatabaseModuleFiles, ValidateFileAcceptsReadableLocalSceneFilesOnly) {
